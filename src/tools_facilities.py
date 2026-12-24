@@ -1,20 +1,21 @@
 """Matching a cleared clinician to employers that are hiring for their profession.
 
 Once a clinician clears verification (GO), matching starts from real open
-roles (Google Jobs via SerpApi, see src/tools_jobs.py) near their practice
+roles (Google Jobs via SerpApi by default) near their practice
 address, groups them by employer and scores each employer for fit, so every
 match comes with job links. Hospitals are enriched from the free, public CMS
 "Hospital General Information" dataset (type, rating), which also tells us
 which hospitals to search directly. See
 https://data.cms.gov/provider-data/dataset/xubh-q36u
 
-Without job data (no SERPAPI_KEY, or every search failed) matching falls back
+Without job data (no configured source, or every search failed) matching falls back
 to the CMS hospital shortlist, which has no job links.
 """
 
 import contextvars
 import functools
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,6 +25,7 @@ from anthropic import beta_tool
 from .tools_jobs import (city_listings, facility_listings, pay_range, _is_facility_job, _job_city, _job_state, _link,
                         _title_fits)
 from . import prefs as prefs_mod
+from . import thejobsapi
 
 CMS_ENDPOINT = "https://data.cms.gov/provider-data/api/1/datastore/query/xubh-q36u/0"
 CMS_SOURCE = "CMS Hospital General Information (live, public)"
@@ -185,7 +187,7 @@ def hiring_candidates(profession: str, state: str, specialty: str = "", practice
     """Employers near the clinician with open roles in their profession, best fit first.
 
     Each candidate has at least one real listing. Returns None when job data isn't available
-    (no SERPAPI_KEY, or every search failed). Appends plain lines about the searches to `notes`.
+    (no configured source, or every search failed). Appends plain lines about the searches to `notes`.
     Preferences can widen the searches to the whole state and to extra cities, and aim them at
     contractor, per diem or locums roles."""
     notes = [] if notes is None else notes
@@ -204,16 +206,30 @@ def hiring_candidates(profession: str, state: str, specialty: str = "", practice
     chosen = [prefs_mod.parse_city(c) for c in prefs.get("also_cities") or []]
     chosen = [c for c in chosen if c]
     searches += [c for c in chosen if c not in searches]
+    source = os.environ.get("JOB_SOURCE", "serpapi").strip().lower() or "serpapi"
+    if source in ("thejobsapi", "thejobsapi-preview"):
+        def lookup(area):
+            city, region = area
+            return thejobsapi.listings(city, region if city else state_code, prof, notes,
+                                       preview=source == "thejobsapi-preview")
+    elif source == "serpapi":
+        def lookup(area):
+            return city_listings(area[0], area[1], prof, notes, variant)
+    else:
+        notes.append("Unknown JOB_SOURCE")
+        return None
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        by_city = list(pool.map(lambda s: city_listings(s[0], s[1], prof, notes, variant), searches))
+        by_city = list(pool.map(lookup, searches))
     if all(r is None for r in by_city):
         return None
     jobs = [j for r in by_city for j in (r or [])]
 
-    # Search the best-fitting hospitals directly when the city searches found nothing there.
-    targets = [h for h in hospitals[:FACILITY_SEARCHES] if not any(_is_facility_job(h, j) for j in jobs)]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs += [j for r in pool.map(lambda h: facility_listings(h, prof, notes), targets) for j in (r or [])]
+    if source == "serpapi":
+        # Search the best-fitting hospitals directly when the city searches found nothing there.
+        targets = [h for h in hospitals[:FACILITY_SEARCHES] if not any(_is_facility_job(h, j) for j in jobs)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs += [j for r in pool.map(lambda h: facility_listings(h, prof, notes), targets) for j in (r or [])]
 
     groups = {}
     for job in jobs:

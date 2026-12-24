@@ -102,7 +102,7 @@ Once a clinician clears verification (GO), the coordinator matches them to
 employers near their practice address that have open roles in their
 profession, so every match comes with job links. `match_facilities`:
 
-1. Runs Google Jobs searches through SerpApi (`SERPAPI_KEY`) for the profession
+1. By default, runs Google Jobs searches through SerpApi (`SERPAPI_KEY`) for the profession
    in the practice city and the cities of the best-fitting CMS hospitals, plus
    searches aimed at those hospitals directly.
 2. Keeps listings whose title is in the profession (support roles such as
@@ -120,6 +120,24 @@ order is used. Without job data (no key, or every search failed) matching falls
 back to the CMS hospital shortlist, which has no job links. Searches are cached
 for a day per warm instance; a run uses roughly 3–6 searches. Matching only ever
 runs downstream of a clean verdict — credentialing first, matching second.
+
+### Optional US job source
+
+**Try with free sample jobs.** Set `JOB_SOURCE=thejobsapi-preview` locally to search
+the 500 shared US listings from The [Jobs API](https://thejobsapi.com/), refreshed
+daily at midnight UTC. This mode ignores both API keys. Most city and profession
+combinations will have no sample jobs, so the usual CMS fallback still applies.
+
+**Connect your account.** Set `JOB_SOURCE=thejobsapi` and provide `THEJOBSAPI_KEY`
+in the server environment. Account searches use your quota. Both modes search
+the profession title and city or state, taking the first 50 jobs per area.
+Matching and contract preferences run locally without extra facility requests.
+Searches are cached per warm instance for a day or until the preview refreshes.
+
+Leave `JOB_SOURCE` unset or set it to `serpapi` for the original Google Jobs flow.
+The deployed privacy and terms pages describe SerpApi. Review those disclosures
+before switching a public deployment to another provider.
+
 
 Every verification is appended to `audit_log.jsonl` (gitignored) with the request, and the full
 verdict text.
