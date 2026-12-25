@@ -18,6 +18,19 @@ def _text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
+def _pay(salary):
+    if not isinstance(salary, dict) or salary.get("currency") != "USD":
+        return ""
+    period = _text(salary.get("period")).lower()
+    lo, hi = salary.get("min"), salary.get("max")
+    if period not in {"year", "month", "week", "day", "hour"} or not (lo or hi):
+        return _text(salary.get("text"))
+    if lo and hi and lo != hi:
+        return f"${lo:,}–${hi:,} per {period}"
+    prefix = "Up to " if not lo else "From " if not hi else ""
+    return f"{prefix}${lo or hi:,} per {period}"
+
+
 def _listing(row, city, state):
     if not isinstance(row, dict):
         return None
@@ -41,7 +54,7 @@ def _listing(row, city, state):
         schedule = ", ".join(t.replace("_", " ").title() for t in (types if isinstance(types, list) else [])
                              if isinstance(t, str))
         salary = row.get("salary")
-        pay = _text(salary.get("text")) if isinstance(salary, dict) and salary.get("currency") == "USD" else ""
+        pay = _pay(salary)
         return {
             "title": _text(row.get("title")), "company_name": _text(row.get("organization")),
             "location": f"{place}, {state}", "share_link": url,

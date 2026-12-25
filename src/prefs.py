@@ -84,7 +84,7 @@ def contract_terms(job: dict) -> list:
 
 def pay_annual_min(pay: str):
     """Lowest yearly amount in a pay line such as "$120K–$145K a year" or "$62–$75 an hour"."""
-    if not pay:
+    if not pay or pay.lower().startswith("up to ") or "per day" in pay.lower():
         return None
     numbers = []
     for amount, suffix in re.findall(r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*([KkMm]?)", pay):

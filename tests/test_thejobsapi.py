@@ -27,6 +27,16 @@ class JobSourceTest(unittest.TestCase):
         self.get.return_value.status_code = 200
         self.get.return_value.json.return_value = {"jobs": [ROW]}
 
+    def test_structured_weekly_pay_and_missing_minimum(self):
+        salary = {"min": 0, "max": 1500, "period": "WEEK", "currency": "USD"}
+        self.get.return_value.json.return_value = {"jobs": [dict(ROW, salary=salary)]}
+        listing, = facilities.hiring_candidates("counselor", "CT", practice_city="Madison")[0]["listings"]
+        self.assertEqual(listing["pay"], "Up to $1,500 per week")
+        self.assertIsNone(listing["pay_annual_min"])
+        weekly = thejobsapi._pay(dict(salary, min=1200))
+        self.assertEqual(weekly, "$1,200–$1,500 per week")
+        self.assertEqual(facilities.prefs_mod.pay_annual_min(weekly), 62400)
+
     def test_preview_matches_locally_without_credentials(self):
         self.get.return_value.json.return_value = {"jobs": [
             ROW, ROW, None, dict(ROW, title="Counselor Assistant", url="https://example.org/assistant"),
